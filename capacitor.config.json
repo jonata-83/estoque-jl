@@ -1,0 +1,9 @@
+{
+  "appId": "br.com.jl.estoquejl",
+  "appName": "Estoque JL",
+  "webDir": "www",
+  "server": {
+    "url": "https://jonata-83.github.io/estoque-jl/",
+    "cleartext": false
+  }
+}
