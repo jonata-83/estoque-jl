@@ -165,7 +165,7 @@ body.escuro .b.pri,body.escuro .fab,body.escuro .chip.on,body.escuro .seg button
 
 <script>
 "use strict";
-const VERSAO = "v1.3";
+const VERSAO = "v1.4";
 const CHAVE = "estoqueJL.dados.v1";
 const CATS = { porta:{nome:"Portas",um:"Porta",ic:"🚪"}, janela:{nome:"Janelas",um:"Janela",ic:"🪟"}, outro:{nome:"Outros",um:"Outro",ic:"📦"} };
 const ORD_CAT = ["porta","janela","outro"];
@@ -710,16 +710,18 @@ function telaHistorico(p){
   else if(filtroHist==="saida") movs=movs.filter(v=>v.tipo==="saida");
   else if(filtroHist==="devolucao") movs=movs.filter(v=>v.tipo==="devolucao");
   else if(filtroHist==="ajuste") movs=movs.filter(v=>v.tipo==="ajuste"||v.tipo==="renome");
-  movs=movs.slice().reverse();
+  const cargas={}; S.cargas.forEach(c=>cargas[c.id]=c);
+  /* Saída de carregamento entra no dia do carregamento (data editável), não no dia em que foi lançada */
+  const isoMov=v=>{ const c=v.cargaId&&cargas[v.cargaId]; return c&&c.dataCarga?c.dataCarga:isoDia(v.ts); };
+  movs=movs.map((v,i)=>({v,i,d:isoMov(v)})).sort((a,b)=>b.d.localeCompare(a.d)||b.i-a.i).map(x=>x.v);
   let h=`<div class="filtros">${[["todos","Todos"],["entrada","Entradas"],["saida","Saídas"],["devolucao","Devoluções"],["ajuste","Correções"]].map(([k,t])=>`<button class="chip ${filtroHist===k?"on":""}" onclick="filtroHist='${k}';limiteHist=150;desenhar()">${t}</button>`).join("")}</div>`;
   if(!movs.length){ tela().innerHTML=h+`<div class="vazio">Nada por aqui ainda.</div>`; return; }
-  const cargas={}; S.cargas.forEach(c=>cargas[c.id]=c);
   let ultDia=null; h+=`<div>`;
   movs.slice(0,limiteHist).forEach(v=>{
-    const d=dia(v.ts);
+    const iso=isoMov(v), [aa,mm,dd]=iso.split("-"), d=dd+"/"+mm+"/"+aa;
     if(d!==ultDia){ if(ultDia) h+=`</div>`; h+=`<div class="secao"><span>${d===hojeStr()?"Hoje":d}</span></div><div class="grupo">`; ultDia=d; }
     const cor=v.qtd>0?"var(--ok)":"var(--bad)";
-    const extra=[TIPOS[v.tipo], hora(v.ts)];
+    const extra=[TIPOS[v.tipo], iso===isoDia(v.ts)?hora(v.ts):"lançado "+dia(v.ts).slice(0,5)+" "+hora(v.ts)];
     if(v.cliente) extra.push("👤 "+v.cliente);
     if(v.cargaId&&cargas[v.cargaId]&&cargas[v.cargaId].motorista) extra.push("🚚 "+cargas[v.cargaId].motorista);
     if(v.obs) extra.push(v.obs);
