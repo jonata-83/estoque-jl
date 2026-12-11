@@ -1,6 +1,6 @@
 // Estoque JL — busca sempre a versão nova quando tem internet;
 // sem internet, abre a última versão guardada.
-const CACHE = 'estoque-jl-v2';
+const CACHE = 'estoque-jl-v3';
 const ARQUIVOS = ['./', './index.html', './manifest.json', './logo192.png', './logo512.png'];
 
 self.addEventListener('install', e => {

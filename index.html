@@ -165,7 +165,7 @@ body.escuro .b.pri,body.escuro .fab,body.escuro .chip.on,body.escuro .seg button
 
 <script>
 "use strict";
-const VERSAO = "v1.1";
+const VERSAO = "v1.2";
 const CHAVE = "estoqueJL.dados.v1";
 const CATS = { porta:{nome:"Portas",um:"Porta",ic:"🚪"}, janela:{nome:"Janelas",um:"Janela",ic:"🪟"}, outro:{nome:"Outros",um:"Outro",ic:"📦"} };
 const ORD_CAT = ["porta","janela","outro"];
@@ -204,6 +204,10 @@ function hojeStr(){ return new Date().toLocaleDateString("pt-BR"); }
 function dia(ts){ return new Date(ts).toLocaleDateString("pt-BR"); }
 function hora(ts){ return new Date(ts).toLocaleTimeString("pt-BR",{hour:"2-digit",minute:"2-digit"}); }
 function dataHora(ts){ return dia(ts)+" "+hora(ts); }
+function isoDia(ts){ const d=new Date(ts); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+/* Data do carregamento: a que o usuário escolheu, ou a do primeiro lançamento */
+function isoCarga(c){ return c.dataCarga||isoDia(c.criada); }
+function diaCarga(c){ const [a,m,d]=isoCarga(c).split("-"); return d+"/"+m+"/"+a; }
 function rs(n){ n=Number(n)||0; const i=Math.abs(n-Math.round(n))<0.005; return "R$ "+n.toLocaleString("pt-BR",i?{maximumFractionDigits:0}:{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function qm(q,l){ return q+"/"+normLarg(l)+"cm"; }
 function qmHtml(q,l){ return `<span class="qm">${q}<small>/${esc(normLarg(l))}cm</small></span>`; }
@@ -544,7 +548,7 @@ function conferirCarga(pid,cb){
   if(!tem){ c.criada=Date.now(); cb(); return; }
   if(dia(c.criada)===hojeStr()){ cb(); return; }
   const t=totalCarga(c);
-  dialogo({titulo:"Carregamento de "+dia(c.criada),msg:`Ainda tem ${t.un} un nas Saídas desse dia${c.motorista?" (motorista "+c.motorista+")":""}.\nO que fazer?`,
+  dialogo({titulo:"Carregamento de "+diaCarga(c),msg:`Ainda tem ${t.un} un nas Saídas desse dia${c.motorista?" (motorista "+c.motorista+")":""}.\nO que fazer?`,
     botoes:[{t:"Fechar ele e começar novo",c:"pri",f:()=>{ fecharCarga(c); cb(); }},{t:"Continuar no mesmo",f:cb},{t:"Cancelar"}]});
 }
 function fecharCarga(c){ c.fechada=true; c.fechadaEm=Date.now(); gravar(); }
@@ -588,7 +592,7 @@ function telaSaidas(p){
   const c=cargaAberta(p.id);
   const t=c?totalCarga(c):{un:0,rs:0,its:[]};
   if(!t.un){ tela().innerHTML=`<div class="vazio">Nenhuma saída no momento.<br>Toque numa porta do estoque e use <b>− Saída</b>.</div><button class="b" onclick="ir('#/p/${p.id}/cargas')">🚚 Carregamentos anteriores</button>`; return; }
-  let h=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><div><div style="font-size:13px;color:var(--muted)">Carregamento desde</div><div style="font-weight:700">${dataHora(c.criada)}</div></div>
+  let h=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><div><label class="lbl" style="margin-top:0">Data do carregamento</label><input class="inp" type="date" id="dataCarga" style="width:auto;color-scheme:light dark" value="${isoCarga(c)}" max="${isoDia(Date.now())}" onchange="salvarDataCarga('${c.id}',this)"></div>
     <div style="text-align:right"><div style="font-size:26px;font-weight:800;color:var(--acc)">${t.un} un</div>${t.rs?`<div style="font-weight:700">${rs(t.rs)}</div>`:""}</div></div>
     <label class="lbl">Motorista</label><input class="inp" id="mot" placeholder="Nome do motorista" value="${esc(c.motorista||"")}" onchange="salvarMotorista('${c.id}',this.value)"></div>`;
   ORD_CAT.forEach(cat=>{
@@ -606,6 +610,13 @@ function telaSaidas(p){
     <button class="b pri" onclick="confirmarFecharCarga('${p.id}')">✓ Fechar carregamento</button>
     <div style="text-align:center;margin-top:10px"><button class="lnk" onclick="ir('#/p/${p.id}/cargas')">🚚 Carregamentos anteriores</button></div>`;
   tela().innerHTML=h;
+}
+function salvarDataCarga(cid,inp){
+  const c=S.cargas.find(x=>x.id===cid); if(!c) return;
+  const v=inp.value;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v)){ inp.value=isoCarga(c); return; }
+  c.dataCarga=(v===isoDia(c.criada))?undefined:v; if(!c.dataCarga) delete c.dataCarga;
+  gravar(); toast("Data: "+diaCarga(c));
 }
 function salvarMotorista(cid,v){ const c=S.cargas.find(x=>x.id===cid); if(c){ c.motorista=limpaNome(v); gravar(); } }
 function abrirItemSaida(pid,r){
@@ -649,7 +660,7 @@ function telaCargas(p){
   const cs=S.cargas.filter(c=>c.pid===p.id&&c.fechada).sort((a,b)=>b.fechadaEm-a.fechadaEm);
   if(!cs.length){ tela().innerHTML=`<div class="vazio">Nenhum carregamento fechado ainda.</div>`; return; }
   tela().innerHTML=cs.slice(0,100).map(c=>{ const t=totalCarga(c);
-    return `<div class="card"><div style="display:flex;justify-content:space-between"><div><div style="font-weight:700">${dia(c.criada)}${dia(c.criada)!==dia(c.fechadaEm)?" a "+dia(c.fechadaEm):""}</div><div style="font-size:14px;color:var(--muted)">${c.motorista?"🚚 "+esc(c.motorista):"sem motorista"}</div></div>
+    return `<div class="card"><div style="display:flex;justify-content:space-between"><div><div style="font-weight:700">${diaCarga(c)}</div><div style="font-size:14px;color:var(--muted)">${c.motorista?"🚚 "+esc(c.motorista):"sem motorista"}</div></div>
     <div style="text-align:right"><div style="font-size:20px;font-weight:800;color:var(--acc)">${t.un} un</div>${t.rs?`<div style="font-size:14px;font-weight:700">${rs(t.rs)}</div>`:""}</div></div>
     <div style="font-size:14px;color:var(--muted);margin:8px 0">${agruparPorNome(t.its).map(g=>`${esc(g.nome)}: ${g.itens.map(i=>qm(i.qtd,i.largura)).join(", ")}`).join("<br>")}</div>
     <div class="row2" style="margin:0"><button class="b sm" onclick="enviarCarga('${c.id}','texto')">💬 Texto</button><button class="b sm" onclick="enviarCarga('${c.id}','imagem')">🖼️ Imagem</button></div></div>`; }).join("");
@@ -829,7 +840,7 @@ function textoCategorias(L,its,ord){
 }
 function textoCarga(p,c){
   const t=totalCarga(c);
-  const L=[`*📤 SAÍDAS — ${p.nome.toUpperCase()} — ${t.un} un*`,`_${dia(c.criada)}_`];
+  const L=[`*📤 SAÍDAS — ${p.nome.toUpperCase()} — ${t.un} un*`,`_${diaCarga(c)}_`];
   if(c.motorista) L.push(`*Motorista:* ${c.motorista}`);
   textoCategorias(L,t.its,false);
   if(t.rs) L.push("",`*VALOR: ${rs(t.rs)}*`);
@@ -838,7 +849,7 @@ function textoCarga(p,c){
 }
 function imagemCarga(p,c){
   const t=totalCarga(c);
-  const blocos=[{t:"titulo",s:"Saídas — "+p.nome,d:t.un+" un"},{t:"sub",s:dia(c.criada)+(c.motorista?"  •  Motorista: "+c.motorista:"")}];
+  const blocos=[{t:"titulo",s:"Saídas — "+p.nome,d:t.un+" un"},{t:"sub",s:diaCarga(c)+(c.motorista?"  •  Motorista: "+c.motorista:"")}];
   blocosCategorias(blocos,t.its,false,c);
   if(t.rs) blocos.push({t:"espaco"},{t:"grande2",e:"VALOR",d:rs(t.rs)});
   return desenharImagem(blocos);
@@ -849,12 +860,12 @@ function enviarSaidas(pid,como){
   if(mot){ salvarMotorista(c.id,mot.value); }
   if(!c.motorista){ if(mot){ mot.classList.add("erro"); mot.placeholder="⚠️ Informe o motorista"; mot.focus(); setTimeout(()=>mot.classList.remove("erro"),2500); } return; }
   if(como==="texto") enviarTexto(textoCarga(p,c));
-  else enviarImagem(imagemCarga(p,c),`saidas-${slug(p.nome)}-${dia(c.criada).replace(/\//g,"-")}.png`);
+  else enviarImagem(imagemCarga(p,c),`saidas-${slug(p.nome)}-${diaCarga(c).replace(/\//g,"-")}.png`);
 }
 function enviarCarga(cid,como){
   const c=S.cargas.find(x=>x.id===cid); const p=pessoa(c.pid);
   if(como==="texto") enviarTexto(textoCarga(p,c));
-  else enviarImagem(imagemCarga(p,c),`saidas-${slug(p.nome)}-${dia(c.criada).replace(/\//g,"-")}.png`);
+  else enviarImagem(imagemCarga(p,c),`saidas-${slug(p.nome)}-${diaCarga(c).replace(/\//g,"-")}.png`);
 }
 function enviarReserva(pid,r,como){
   const cli=REFS[r]; const p=pessoa(pid);
