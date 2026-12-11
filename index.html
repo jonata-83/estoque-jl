@@ -165,7 +165,7 @@ body.escuro .b.pri,body.escuro .fab,body.escuro .chip.on,body.escuro .seg button
 
 <script>
 "use strict";
-const VERSAO = "v1.2";
+const VERSAO = "v1.3";
 const CHAVE = "estoqueJL.dados.v1";
 const CATS = { porta:{nome:"Portas",um:"Porta",ic:"🚪"}, janela:{nome:"Janelas",um:"Janela",ic:"🪟"}, outro:{nome:"Outros",um:"Outro",ic:"📦"} };
 const ORD_CAT = ["porta","janela","outro"];
@@ -657,7 +657,7 @@ function confirmarFecharCarga(pid){
 }
 function telaCargas(p){
   topo("Carregamentos",p.nome,true);
-  const cs=S.cargas.filter(c=>c.pid===p.id&&c.fechada).sort((a,b)=>b.fechadaEm-a.fechadaEm);
+  const cs=S.cargas.filter(c=>c.pid===p.id&&c.fechada).sort((a,b)=>isoCarga(b).localeCompare(isoCarga(a))||b.fechadaEm-a.fechadaEm);
   if(!cs.length){ tela().innerHTML=`<div class="vazio">Nenhum carregamento fechado ainda.</div>`; return; }
   tela().innerHTML=cs.slice(0,100).map(c=>{ const t=totalCarga(c);
     return `<div class="card"><div style="display:flex;justify-content:space-between"><div><div style="font-weight:700">${diaCarga(c)}</div><div style="font-size:14px;color:var(--muted)">${c.motorista?"🚚 "+esc(c.motorista):"sem motorista"}</div></div>
