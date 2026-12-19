@@ -165,7 +165,7 @@ body.escuro .b.pri,body.escuro .fab,body.escuro .chip.on,body.escuro .seg button
 
 <script>
 "use strict";
-const VERSAO = "v1.4";
+const VERSAO = "v1.5";
 const CHAVE = "estoqueJL.dados.v1";
 const CATS = { porta:{nome:"Portas",um:"Porta",ic:"🚪"}, janela:{nome:"Janelas",um:"Janela",ic:"🪟"}, outro:{nome:"Outros",um:"Outro",ic:"📦"} };
 const ORD_CAT = ["porta","janela","outro"];
@@ -607,6 +607,7 @@ function telaSaidas(p){
     });
   });
   h+=`<div class="row2" style="margin-top:14px"><button class="b" onclick="enviarSaidas('${p.id}','texto')">💬 Texto</button><button class="b" onclick="enviarSaidas('${p.id}','imagem')">🖼️ Imagem</button></div>
+    <button class="b" style="margin:10px 0 18px" onclick="enviarSaidas('${p.id}','nome')">🧾 Imagem por nome</button>
     <button class="b pri" onclick="confirmarFecharCarga('${p.id}')">✓ Fechar carregamento</button>
     <div style="text-align:center;margin-top:10px"><button class="lnk" onclick="ir('#/p/${p.id}/cargas')">🚚 Carregamentos anteriores</button></div>`;
   tela().innerHTML=h;
@@ -663,7 +664,8 @@ function telaCargas(p){
     return `<div class="card"><div style="display:flex;justify-content:space-between"><div><div style="font-weight:700">${diaCarga(c)}</div><div style="font-size:14px;color:var(--muted)">${c.motorista?"🚚 "+esc(c.motorista):"sem motorista"}</div></div>
     <div style="text-align:right"><div style="font-size:20px;font-weight:800;color:var(--acc)">${t.un} un</div>${t.rs?`<div style="font-size:14px;font-weight:700">${rs(t.rs)}</div>`:""}</div></div>
     <div style="font-size:14px;color:var(--muted);margin:8px 0">${agruparPorNome(t.its).map(g=>`${esc(g.nome)}: ${g.itens.map(i=>qm(i.qtd,i.largura)).join(", ")}`).join("<br>")}</div>
-    <div class="row2" style="margin:0"><button class="b sm" onclick="enviarCarga('${c.id}','texto')">💬 Texto</button><button class="b sm" onclick="enviarCarga('${c.id}','imagem')">🖼️ Imagem</button></div></div>`; }).join("");
+    <div class="row2" style="margin:0"><button class="b sm" onclick="enviarCarga('${c.id}','texto')">💬 Texto</button><button class="b sm" onclick="enviarCarga('${c.id}','imagem')">🖼️ Imagem</button></div>
+    <button class="b sm" style="margin-top:8px;width:100%" onclick="enviarCarga('${c.id}','nome')">🧾 Imagem por nome</button></div>`; }).join("");
 }
 
 /* ================= RESERVAS ================= */
@@ -856,17 +858,83 @@ function imagemCarga(p,c){
   if(t.rs) blocos.push({t:"espaco"},{t:"grande2",e:"VALOR",d:rs(t.rs)});
   return desenharImagem(blocos);
 }
+/* Segunda opção de imagem das saídas: nome em cima com o total de unidades,
+   medidas embaixo ("38 de 80cm") e o valor na frente. Sem o nome do marceneiro.
+   O subtotal só aparece se houver mais de um modelo e mais de uma medida (senão repetiria o valor). */
+function imagemCargaPorNome(c){
+  const t=totalCarga(c);
+  const dados=[];
+  ORD_CAT.forEach(cat=>agruparPorNome(t.its.filter(i=>i.cat===cat)).forEach(g=>{
+    const linhas=g.itens.map(i=>({qtd:i.qtd,larg:String(normLarg(i.largura)),preco:precoDe(c,i)}));
+    dados.push({cat,nome:g.nome,un:g.total,linhas,sub:linhas.reduce((s,l)=>s+l.qtd*l.preco,0)});
+  }));
+  dados.forEach(b=>{
+    b.mostraSub=dados.length>1&&b.linhas.length>1&&b.sub>0;
+    b.titulo=dados.some(o=>o!==b&&norm(o.nome)===norm(b.nome))?CATS[b.cat].um+" "+b.nome:b.nome;
+  });
+  const W=1500, M=54, DIR=W-M, TOPO=206, LINHA=80;
+  const PRETO="#1a1610", AZUL="#3a7bd5", VERDE="#2a9a50", CINZA="#888888";
+  const H=TOPO+dados.reduce((s,b)=>s+80+17+b.linhas.length*LINHA+(b.mostraSub?97:0)+39,0)+90+80+44;
+  const cv=document.createElement("canvas"); cv.width=W; cv.height=H;
+  const x=cv.getContext("2d");
+  x.fillStyle="#fff"; x.fillRect(0,0,W,H); x.textBaseline="alphabetic";
+  const fonte=(tam,neg)=>`${neg?"bold ":""}${tam}px monospace`;
+  const medir=(s,tam,neg)=>{ x.font=fonte(tam,neg); return x.measureText(s).width; };
+  const txt=(s,px,py,tam,neg,cor,al)=>{ x.font=fonte(tam,neg); x.fillStyle=cor; x.textAlign=al||"left"; x.fillText(s,px,py); return x.measureText(s).width; };
+  const caber=(s,tam,lim)=>{ while(tam>24&&medir(s,tam,true)>lim) tam--; return tam; };
+  const risco=(x1,x2,py,cor,esp)=>{ x.strokeStyle=cor; x.lineWidth=esp; x.beginPath(); x.moveTo(x1,py); x.lineTo(x2,py); x.stroke(); };
+
+  txt("SAÍDAS",M,92,56,true,PRETO);
+  txt(diaCarga(c),DIR,92,42,false,PRETO,"right");
+  if(c.motorista){ const m="Motorista: "+c.motorista; txt(m,M,162,caber(m,46,DIR-M),true,AZUL); }
+  risco(M,DIR,TOPO,"#dddddd",2);
+
+  const preco=l=>"x "+rs(l.preco).replace("R$ ","");
+  const todas=dados.flatMap(b=>b.linhas);
+  const maior=(f,tam,neg)=>Math.max(0,...todas.map(l=>medir(f(l),tam,neg)));
+  const QTD_R=M+Math.max(98,maior(l=>String(l.qtd),56,true));
+  const DE_X=QTD_R+20, LARG_X=DE_X+medir("de",42,false)+20;
+  const PRC_R=Math.max(715,LARG_X+maior(l=>l.larg,56,true)+5+medir("cm",36,false)+40+maior(l=>l.preco?preco(l):"",46,false));
+
+  let y=TOPO;
+  dados.forEach(b=>{
+    y+=80;
+    const unW=medir(String(b.un),50,true)+5+medir("un",34,false);
+    const w=txt(b.titulo,M,y,caber(b.titulo,50,DIR-M-34-unW),true,PRETO);
+    const w2=txt(String(b.un),M+w+34,y,50,true,AZUL);
+    txt("un",M+w+34+w2+5,y,34,false,AZUL);
+    y+=17;
+    b.linhas.forEach(l=>{
+      y+=LINHA;
+      txt(String(l.qtd),QTD_R,y,56,true,PRETO,"right");
+      txt("de",DE_X,y,42,false,CINZA);
+      const wl=txt(l.larg,LARG_X,y,56,true,PRETO);
+      txt("cm",LARG_X+wl+5,y,36,false,CINZA);
+      if(l.preco){ txt(preco(l),PRC_R,y,46,false,CINZA,"right"); txt(rs(l.qtd*l.preco),DIR,y,54,true,PRETO,"right"); }
+      else if(t.rs) txt("sem preço",DIR,y,42,false,CINZA,"right");
+    });
+    if(b.mostraSub){ y+=29; risco(DIR-460,DIR,y,PRETO,4); y+=68; txt("subtotal "+rs(b.sub),DIR,y,54,true,VERDE,"right"); }
+    y+=39; risco(M,DIR,y,"#dddddd",2);
+  });
+  y+=90;
+  txt(`TOTAL ${t.un} un`,M,y,58,true,AZUL);
+  if(t.rs) txt(rs(t.rs),DIR,y,66,true,VERDE,"right");
+  txt("Estoque JL",W/2,y+80,38,true,"#a07840","center");
+  return cv;
+}
 function enviarSaidas(pid,como){
   const p=pessoa(pid); const c=cargaAberta(pid); if(!c) return;
   const mot=document.getElementById("mot");
   if(mot){ salvarMotorista(c.id,mot.value); }
   if(!c.motorista){ if(mot){ mot.classList.add("erro"); mot.placeholder="⚠️ Informe o motorista"; mot.focus(); setTimeout(()=>mot.classList.remove("erro"),2500); } return; }
   if(como==="texto") enviarTexto(textoCarga(p,c));
+  else if(como==="nome") enviarImagem(imagemCargaPorNome(c),`saidas-${diaCarga(c).replace(/\//g,"-")}.png`);
   else enviarImagem(imagemCarga(p,c),`saidas-${slug(p.nome)}-${diaCarga(c).replace(/\//g,"-")}.png`);
 }
 function enviarCarga(cid,como){
   const c=S.cargas.find(x=>x.id===cid); const p=pessoa(c.pid);
   if(como==="texto") enviarTexto(textoCarga(p,c));
+  else if(como==="nome") enviarImagem(imagemCargaPorNome(c),`saidas-${diaCarga(c).replace(/\//g,"-")}.png`);
   else enviarImagem(imagemCarga(p,c),`saidas-${slug(p.nome)}-${diaCarga(c).replace(/\//g,"-")}.png`);
 }
 function enviarReserva(pid,r,como){
