@@ -165,7 +165,7 @@ body.escuro .b.pri,body.escuro .fab,body.escuro .chip.on,body.escuro .seg button
 
 <script>
 "use strict";
-const VERSAO = "v1.5";
+const VERSAO = "v1.6";
 const CHAVE = "estoqueJL.dados.v1";
 const CATS = { porta:{nome:"Portas",um:"Porta",ic:"🚪"}, janela:{nome:"Janelas",um:"Janela",ic:"🪟"}, outro:{nome:"Outros",um:"Outro",ic:"📦"} };
 const ORD_CAT = ["porta","janela","outro"];
@@ -290,7 +290,7 @@ function voltar(){
 }
 function rota(){
   const p=location.hash.replace(/^#\/?/,"").split("/").filter(Boolean);
-  if(p[0]==="p" && p[1]) return { pid:p[1], sub:p[2]||null };
+  if(p[0]==="p" && p[1]) return { pid:p[1], sub:p[2]||null, cid:p[3]||null };
   if(p[0]==="backup") return { tela:"backup" };
   return {};
 }
@@ -316,6 +316,7 @@ function desenhar(){
     if (r.sub==="reservas") return telaReservas(p);
     if (r.sub==="historico") return telaHistorico(p);
     if (r.sub==="cargas") return telaCargas(p);
+    if (r.sub==="editar") return telaEditarCarga(p,r.cid);
     fab.classList.remove("hide");
     return telaPessoa(p);
   }
@@ -634,10 +635,15 @@ function abrirItemSaida(pid,r){
     <div class="row2"><input class="inp" id="dq" inputmode="numeric" pattern="[0-9]*" placeholder="Qtd (até ${it.qtd})"><button class="b" onclick="devolver('${pid}',${r})">↩ Devolver</button></div>
     <div class="msg" id="dmsg"></div>`);
 }
+/* aceita 350 · 350,50 · 350.50 · 1.200 · 1.200,00 */
+function lerPreco(s){
+  s=String(s).trim();
+  if(s.includes(",")||/^\d{1,3}(\.\d{3})+$/.test(s)) s=s.replace(/\./g,"").replace(",",".");
+  return parseFloat(s)||0;
+}
 function salvarPreco(pid,r,todas){
   const c=cargaAberta(pid); const k=REFS[r]; const it=itensCarga(c).find(i=>i.k===k); if(!it) return;
-  const bruto=String(document.getElementById("pp").value).trim();
-  const v=(bruto.includes(",")?parseFloat(bruto.replace(/\./g,"").replace(",",".")):parseFloat(bruto))||0;
+  const v=lerPreco(document.getElementById("pp").value);
   c.precos=c.precos||{};
   const alvo=todas?itensCarga(c).filter(i=>norm(i.nome)===norm(it.nome)):[it];
   alvo.forEach(i=>{ const ch=chavePreco(i.nome,i.largura); if(v>0) c.precos[ch]=v; else delete c.precos[ch]; });
@@ -665,7 +671,98 @@ function telaCargas(p){
     <div style="text-align:right"><div style="font-size:20px;font-weight:800;color:var(--acc)">${t.un} un</div>${t.rs?`<div style="font-size:14px;font-weight:700">${rs(t.rs)}</div>`:""}</div></div>
     <div style="font-size:14px;color:var(--muted);margin:8px 0">${agruparPorNome(t.its).map(g=>`${esc(g.nome)}: ${g.itens.map(i=>qm(i.qtd,i.largura)).join(", ")}`).join("<br>")}</div>
     <div class="row2" style="margin:0"><button class="b sm" onclick="enviarCarga('${c.id}','texto')">💬 Texto</button><button class="b sm" onclick="enviarCarga('${c.id}','imagem')">🖼️ Imagem</button></div>
-    <button class="b sm" style="margin-top:8px;width:100%" onclick="enviarCarga('${c.id}','nome')">🧾 Imagem por nome</button></div>`; }).join("");
+    <button class="b sm" style="margin-top:8px;width:100%" onclick="enviarCarga('${c.id}','nome')">🧾 Imagem por nome</button>
+    <button class="b sm" style="margin-top:8px;width:100%" onclick="ir('#/p/${p.id}/editar/${c.id}')">✏️ Editar</button></div>`; }).join("");
+}
+
+/* ================= EDITAR CARREGAMENTO FECHADO =================
+   Mudou a quantidade: a diferença vira um lançamento (saída ou devolução)
+   neste carregamento, então o estoque acerta sozinho. */
+function cargaEditando(){ const r=rota(); return r.sub==="editar"?S.cargas.find(c=>c.id===r.cid&&c.pid===r.pid)||null:null; }
+function telaEditarCarga(p,cid){
+  const c=S.cargas.find(x=>x.id===cid&&x.pid===p.id);
+  if(!c){ trocarPara("#/p/"+p.id+"/cargas"); return; }
+  topo("Editar carregamento",p.nome,true);
+  const t=totalCarga(c);
+  let h=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><div><label class="lbl" style="margin-top:0">Data do carregamento</label><input class="inp" type="date" style="width:auto;color-scheme:light dark" value="${isoCarga(c)}" max="${isoDia(Date.now())}" onchange="salvarDataCarga('${c.id}',this)"></div>
+    <div style="text-align:right"><div style="font-size:26px;font-weight:800;color:var(--acc)">${t.un} un</div>${t.rs?`<div style="font-weight:700">${rs(t.rs)}</div>`:""}</div></div>
+    <label class="lbl">Motorista</label><input class="inp" placeholder="Nome do motorista" value="${esc(c.motorista||"")}" oninput="salvarMotorista('${c.id}',this.value)"></div>`;
+  if(t.un) h+=`<div style="font-size:14px;color:var(--muted);margin:12px 2px 0">Toque numa medida pra mudar a quantidade ou o preço.</div>`;
+  else h+=`<div class="vazio">Carregamento vazio.</div>`;
+  ORD_CAT.forEach(cat=>{
+    const doCat=t.its.filter(i=>i.cat===cat); if(!doCat.length) return;
+    h+=`<div class="cat-h">${CATS[cat].ic} ${CATS[cat].nome} · ${doCat.reduce((s,i)=>s+i.qtd,0)}</div>`;
+    agruparPorNome(doCat).forEach(g=>{
+      const sub=g.itens.reduce((s,i)=>s+i.qtd*precoDe(c,i),0);
+      h+=`<div class="grupo"><div class="grupo-h"><span class="n">${esc(g.nome)}</span><span class="t">${g.total} un${sub?` · ${rs(sub)}`:""}</span></div>`;
+      g.itens.forEach(i=>{ const pr=precoDe(c,i);
+        h+=`<div class="linha" onclick="editarItemCarga(${ref(i.k)})">${qmHtml(i.qtd,i.largura)}<span class="esp"></span>${pr?`<span class="tag acc">${rs(pr)} · ${rs(pr*i.qtd)}</span>`:`<span class="tag" style="color:var(--muted)">+ preço</span>`}<span>✏️</span></div>`; });
+      h+=`</div>`;
+    });
+  });
+  h+=`<button class="b" style="margin:14px 0 10px" onclick="escolherItemCarga()">+ Adicionar do estoque</button>`;
+  h+=t.un?`<button class="b pri" onclick="voltar()">✓ Pronto</button>`:`<button class="b bad" onclick="excluirCargaVazia()">Excluir carregamento vazio</button>`;
+  tela().innerHTML=h;
+}
+function editarItemCarga(r){
+  const c=cargaEditando(); if(!c) return; const k=REFS[r];
+  const na=itensCarga(c).find(i=>i.k===k), it=na||itemPorChave(c.pid,k); if(!it) return;
+  const atual=na?na.qtd:0, sd=Math.max(0,saldo(c.pid,k)), pr=precoDe(c,it);
+  const outras=itensCarga(c).some(i=>i.k!==k&&norm(i.nome)===norm(it.nome));
+  abrirPainel(`<div class="sh-t">${esc(nomeItem(it))}</div><div class="sh-s">${CATS[it.cat].um} · ${esc(it.largura)}cm · ${na?`${atual} no carregamento · `:""}${sd} no estoque</div>
+    <label class="lbl">Quantidade no carregamento</label><input class="inp big" id="eq" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="Quantidade" value="${atual||""}">
+    <label class="lbl">Preço por unidade (R$)</label><input class="inp" id="pp" inputmode="decimal" autocomplete="off" placeholder="Ex.: 350" value="${pr?String(pr).replace(".",","):""}">
+    <div class="msg" id="emsg"></div>
+    <div style="display:flex;flex-direction:column;gap:8px">
+      <button class="b pri" onclick="salvarItemCarga(${r},false)">${na?"Salvar":"Adicionar"}</button>
+      ${outras?`<button class="b" onclick="salvarItemCarga(${r},true)">Salvar com o mesmo preço em todas de ${esc(it.nome)}</button>`:""}
+      ${na?`<button class="b" style="color:var(--bad)" onclick="tirarItemCarga(${r})">↩ Tirar do carregamento</button>`:""}
+    </div>`);
+}
+function salvarItemCarga(r,todas){
+  const c=cargaEditando(); if(!c) return;
+  const el=document.getElementById("eq"), txt=el.value.trim(), q=/^\d+$/.test(txt)?parseInt(txt,10):0;
+  if(!q){ el.classList.add("erro"); document.getElementById("emsg").innerHTML=`<span style="color:var(--bad)">Digite a quantidade</span>`; return; }
+  gravarItemCarga(c,REFS[r],q,lerPreco(document.getElementById("pp").value),todas);
+}
+function tirarItemCarga(r){
+  const c=cargaEditando(); if(!c) return; const it=itensCarga(c).find(i=>i.k===REFS[r]); if(!it) return;
+  dialogo({titulo:"Tirar do carregamento?",msg:`${qm(it.qtd,it.largura)} ${nomeItem(it)}\nVolta tudo pro estoque.`,
+    botoes:[{t:"Tirar",c:"bad",f:()=>gravarItemCarga(c,it.k,0,0,false)},{t:"Cancelar"}]});
+}
+function gravarItemCarga(c,k,q,preco,todas){
+  const na=itensCarga(c).find(i=>i.k===k), it=na||itemPorChave(c.pid,k); if(!it) return;
+  const dif=q-(na?na.qtd:0), sd=saldo(c.pid,k), res=reservadoPorChave(c.pid)[k]||0;
+  if(dif>0&&dif>sd){ document.getElementById("emsg").innerHTML=`<span style="color:var(--bad)">Faltam ${dif} e o estoque tem ${Math.max(0,sd)}</span>`; return; }
+  const fazer=()=>{
+    if(trava()) return;
+    if(dif) addMov({pid:c.pid,tipo:dif>0?"saida":"devolucao",cat:it.cat,nome:it.nome,largura:it.largura,qtd:-dif,cargaId:c.id,obs:"edição do carregamento de "+diaCarga(c)});
+    c.precos=c.precos||{};
+    const alvo=todas?itensCarga(c).filter(i=>norm(i.nome)===norm(it.nome)):[it];
+    /* o preço é por nome+medida: ao tirar, só apaga se não sobrou outro item usando */
+    const usado=i=>itensCarga(c).some(x=>chavePreco(x.nome,x.largura)===chavePreco(i.nome,i.largura));
+    alvo.forEach(i=>{ const ch=chavePreco(i.nome,i.largura); if(q===0){ if(!usado(i)) delete c.precos[ch]; } else if(preco>0) c.precos[ch]=preco; else delete c.precos[ch]; });
+    gravar(); fecharPainel(); desenhar();
+    toast(dif>0?`Salvo ✓ ${dif} saíram do estoque`:dif<0?`Salvo ✓ ${-dif} voltaram pro estoque`:"Salvo ✓");
+  };
+  if(dif>0&&dif>sd-res) dialogo({titulo:"Usar portas reservadas?",msg:`Tem ${res} reservada(s) desse item. Essa saída vai usar parte delas.`,
+    botoes:[{t:"Usar mesmo assim",c:"bad",f:fazer},{t:"Cancelar"}]});
+  else fazer();
+}
+function escolherItemCarga(){
+  const c=cargaEditando(); if(!c) return;
+  abrirPainel(`<div class="sh-t">Adicionar do estoque</div><input class="busca" style="margin-top:12px" placeholder="🔍 Buscar" autocomplete="off" oninput="listarItensCarga(this.value)"><div id="elista" style="min-height:50vh"></div>`);
+  listarItensCarga("");
+}
+function listarItensCarga(b){
+  const c=cargaEditando(); if(!c) return; const n=norm(b);
+  const its=ordenar(estoque(c.pid).filter(i=>i.qtd>0&&(!n||norm(nomeItem(i)+" "+i.largura).includes(n))));
+  document.getElementById("elista").innerHTML=its.length?ORD_CAT.map(cat=>{ const l=its.filter(i=>i.cat===cat); if(!l.length) return "";
+    return `<div class="cat-h">${CATS[cat].ic} ${CATS[cat].nome}</div>`+agruparPorNome(l).map(g=>`<div class="grupo"><div class="grupo-h"><span class="n">${esc(g.nome)}</span></div>${g.itens.map(i=>`<div class="linha" onclick="editarItemCarga(${ref(i.k)})">${qmHtml(i.qtd,i.largura)}<span class="esp"></span><span class="tag acc">+ Adicionar</span></div>`).join("")}</div>`).join(""); }).join(""):`<div class="vazio">Nada encontrado no estoque.</div>`;
+}
+function excluirCargaVazia(){
+  const c=cargaEditando(); if(!c||itensCarga(c).length) return;
+  S.cargas=S.cargas.filter(x=>x!==c); gravar(); toast("Carregamento excluído"); voltar();
 }
 
 /* ================= RESERVAS ================= */
